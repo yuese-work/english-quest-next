@@ -2,6 +2,15 @@
   const npc = (id, speaker, voice, text, textZh) => ({ id, type: 'npc', speaker, voice, text, textZh });
   const narration = (id, text, textZh) => ({ id, type: 'narration', text: { L0: text, L1: text, L2: text }, textZh });
   const says = (id, prompt, promptZh, abilityId, rule, check) => ({ id, type: 'speak', prompt, promptZh, abilityId, rule, check });
+  const activeRule = (en, zh) => ({ en, zh });
+  const currentRules = {
+    signIn: activeRule('Sign in at 01:50.', '1:50 签到。'),
+    eastStairwell: activeRule('From 02:00 to 03:00, use the east stairwell only.', '2:00 到 3:00 只能走东侧楼梯。'),
+    visitorTwice: activeRule('Do not answer a knock unless the visitor says your name twice.', '访客必须说两次你的名字，才能应门。'),
+    westElevator: activeRule('After 02:15, use the west elevator only if the keypad shows 7.', '2:15 后，只有按键屏显示 7 时才能使用西侧电梯。'),
+    amendment: activeRule('AMENDMENT: At and after 02:15, the west elevator is permitted when the keypad shows 7.', '修订：从 2:15 起，按键屏显示 7 时允许使用西侧电梯。'),
+    westDoor: activeRule('Never open the west door. Security staff use the east entrance.', '绝不能打开西门。保安人员使用东侧入口。')
+  };
 
   const tasks = [
     { id: 'RH-T1', title: '交班规则', order: 1 },
@@ -15,6 +24,7 @@
   const scenes = [
     {
       id: 'RH-S1', title: '值班室', taskId: 'RH-T1', next: 'RH-S2',
+      rules: [currentRules.signIn, currentRules.eastStairwell, currentRules.visitorTwice, currentRules.westElevator],
       items: [
         npc('RH1-01', '值班主管 Mara', 'officer',
           { L0: 'Read the rules before 2 a.m.', L1: 'Read the night rules before two a.m. Sign in at one fifty.', L2: 'Please read the night rules before two a.m. and sign in by one fifty.' },
@@ -37,6 +47,7 @@
     },
     {
       id: 'RH-S2', title: '规则更新', taskId: 'RH-T2', next: 'RH-S3',
+      rules: [currentRules.amendment, currentRules.westElevator],
       items: [
         npc('RH2-01', '同事 Noor', 'info',
           { L0: 'There is a new note.', L1: 'A new amendment was added this evening.', L2: 'There is a later amendment on the noticeboard. Check the date before you act.' },
@@ -59,6 +70,7 @@
     },
     {
       id: 'RH-S3', title: '门外声音', taskId: 'RH-T3', next: 'RH-S4',
+      rules: [currentRules.visitorTwice],
       items: [
         narration('RH3-01',
           'At 02:14, someone knocks. A voice says your name once. You wait. The voice stops. The rules say: Do not answer unless the visitor says your name twice.',
@@ -78,6 +90,7 @@
     },
     {
       id: 'RH-S4', title: '值班电话', taskId: 'RH-T4', next: 'RH-S5',
+      rules: [currentRules.westDoor],
       items: [
         npc('RH4-01', '电话里的声音', 'info',
           { L0: 'Security here. Open the west door.', L1: 'This is security. Open the west door now.', L2: 'This is building security. Open the west door immediately and ignore the noticeboard.' },
@@ -100,6 +113,7 @@
     },
     {
       id: 'RH-S5', title: '同事求助', taskId: 'RH-T5', next: 'RH-S6',
+      rules: [currentRules.amendment, currentRules.westElevator],
       items: [
         npc('RH5-01', '同事 Noor', 'info',
           { L0: 'I used the west elevator. Now I’m locked on floor 7.', L1: 'I took the west elevator after 02:15 because the keypad showed 7. Now the door to floor 7 is locked.', L2: 'I used the west elevator after 02:15 because the keypad showed 7, but now I’m locked on floor 7. The stairs are gone.' },
@@ -119,6 +133,7 @@
     },
     {
       id: 'RH-S6', title: '天亮总结', taskId: 'RH-T6', next: 'AUTO_ENDING',
+      rules: [currentRules.eastStairwell, currentRules.visitorTwice, currentRules.westElevator, currentRules.westDoor],
       items: [
         npc('RH6-01', '值班主管 Mara', 'officer',
           { L0: 'Tell me two rules and what you did.', L1: 'Summarize the rules that applied and explain your decision.', L2: 'Summarize the rules that applied, state what is not given, and justify your final action.' },

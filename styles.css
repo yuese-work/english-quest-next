@@ -439,6 +439,24 @@ textarea { resize: vertical; line-height: 1.55; }
 .task-chip.done { color: var(--teal-dark); background: var(--mint); }
 .scene-card { overflow: hidden; padding-bottom: 20px; }
 #chapterImage { display: block; width: 100%; height: 220px; object-fit: cover; background: #dbe6e2; }
+.chapter-rules {
+  margin: 16px 22px 0;
+  padding: 15px 16px;
+  border: 1px solid rgba(12, 102, 100, .2);
+  border-left: 5px solid var(--teal);
+  border-radius: 14px;
+  background: #eef8f4;
+}
+.chapter-rules h2 { margin: 0 0 10px; font-size: 20px; }
+.chapter-rule-list { display: grid; gap: 10px; }
+.chapter-rule { padding-top: 10px; border-top: 1px solid rgba(12, 102, 100, .14); }
+.chapter-rule:first-child { padding-top: 0; border-top: 0; }
+.chapter-rule .english-line { margin-bottom: 4px; }
+.chapter-rule-zh { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.conversation-history { display: grid; gap: 16px; }
+.conversation-line { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.conversation-line:last-child { padding-bottom: 0; border-bottom: 0; }
+.chapter-turn { margin-top: 18px; padding-top: 16px; border-top: 2px solid rgba(12, 102, 100, .14); }
 .scene-copy { padding: 22px 22px 0; }
 .scene-copy h2 { margin-bottom: 10px; font-size: clamp(24px, 5vw, 38px); }
 .scene-card > .choice-list, .scene-card > .answer-box, .scene-card > .check-box, .scene-card > .hint-box, .scene-card > .feedback, .scene-card > .lesson-actions {
@@ -547,6 +565,7 @@ textarea { resize: vertical; line-height: 1.55; }
   .task-rail { gap: 3px; }
   .task-chip { font-size: 9px; padding: 7px 2px; }
   #chapterImage { height: 170px; }
+  .chapter-rules { margin-left: 15px; margin-right: 15px; }
   .scene-copy, .scene-card > .choice-list, .scene-card > .answer-box, .scene-card > .check-box, .scene-card > .hint-box, .scene-card > .feedback, .scene-card > .lesson-actions { margin-left: 15px; margin-right: 15px; }
   .scene-copy { padding-left: 0; padding-right: 0; }
   .lesson-actions > button { flex: 1; }

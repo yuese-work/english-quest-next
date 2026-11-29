@@ -22,6 +22,11 @@
   let mounted = false;
   let toastTimer = null;
   let recognition = null;
+  let recognitionRunning = false;
+  let recognitionInputId = '';
+  let recognitionSubmitFn = null;
+  let recognitionRestartTimer = null;
+  let micDesired = false;
   let currentSpeakText = '';
   let currentSpeakKind = 'narration';
   let lastChapterEnglish = '';
@@ -140,6 +145,7 @@
   }
 
   function showScreen(id) {
+    if (id !== 'screenLesson' && id !== 'screenChapter') stopMic();
     document.querySelectorAll('.screen').forEach((screen) => {
       screen.hidden = screen.id !== id;
     });
@@ -312,20 +318,25 @@
     renderLessonStep();
   }
 
-  function lessonSpeakerLine(name, english, chinese) {
+  function speakerLine(name, english, chinese, kind) {
     return `
       <div class="speaker-line">
         <div class="speaker-avatar">${escapeHtml((name || 'A').slice(0, 1))}</div>
         <div>
           <p class="speaker-name">${escapeHtml(name || 'NPC')}</p>
-          <p class="english-line">${renderLookupText(english, chinese, currentSpeakKind)}</p>
+          <p class="english-line">${renderLookupText(english, chinese, kind || currentSpeakKind)}</p>
           <p class="line-zh" hidden>${escapeHtml(chinese || '')}</p>
         </div>
       </div>`;
   }
 
+  function lessonSpeakerLine(name, english, chinese) {
+    return speakerLine(name, english, chinese, currentSpeakKind);
+  }
+
   function renderLessonStep() {
     if (!lesson) return;
+    pauseRecognition();
     const step = lesson.item.steps[lesson.index];
     if (!step) return finishCampItem();
     hintShown = false;
@@ -407,6 +418,7 @@
       $('lessonBody').innerHTML = lessonSpeakerLine(step.npc, step.prompt, step.sentenceZh || step.promptZh);
       $('answerBox').hidden = false;
       $('answerInput').value = '';
+      resumeRecognitionIfDesired();
       return;
     }
 
@@ -421,6 +433,7 @@
       $('answerBox').hidden = false;
       $('answerInput').value = '';
       $('hintBox').textContent = step.hint || '先不看答案，补全或替换一个关键词。';
+      resumeRecognitionIfDesired();
     }
   }
 
@@ -440,6 +453,7 @@
     if (!answer.trim()) {
       $('feedback').className = 'feedback warn';
       $('feedback').textContent = '先输入一句或点“开始说”。';
+      renderLessonHint(step);
       return;
     }
     const result = evaluateCampAnswer(step, answer);
@@ -458,6 +472,7 @@
     lesson.resolved = true;
     $('btnContinue').hidden = false;
     $('btnSubmitAnswer').disabled = true;
+    pauseRecognition();
   }
 
   function continueLesson() {
@@ -606,9 +621,98 @@
     return ENGINE.formatText(text, state.chapter ? state.chapter.profile : state.profile);
   }
 
+  function chapterItemVisible(item) {
+    return !item.branch || item.branch === state.chapter.pickup_choice;
+  }
+
+  function chapterHistoryHtml(scene, endExclusive) {
+    const lines = [];
+    for (let index = 0; index < Math.min(endExclusive, scene.items.length); index++) {
+      const item = scene.items[index];
+      if (!chapterItemVisible(item)) continue;
+      if (item.type === 'npc') {
+        const text = item.text ? (item.text[state.chapter.band] || item.text.L1) : '';
+        lines.push(`<div class="conversation-line">${speakerLine(
+          item.speaker,
+          displayProfileText(text),
+          item.textZh || '',
+          item.voice || 'narration'
+        )}</div>`);
+      } else if (item.type === 'narration') {
+        const text = item.text ? (item.text[state.chapter.band] || item.text.L1) : '';
+        lines.push(`
+          <div class="conversation-line">
+            <p class="eyebrow">SCENE</p>
+            <p class="english-line">${renderLookupText(displayProfileText(text), item.textZh || '', 'narration')}</p>
+            <p class="line-zh" hidden>${escapeHtml(item.textZh || '')}</p>
+          </div>`);
+      }
+    }
+    return lines.length ? `<div class="conversation-history">${lines.join('')}</div>` : '';
+  }
+
+  function renderChapterRules(scene) {
+    const rules = scene.rules || [];
+    $('chapterRulePanel').hidden = rules.length === 0;
+    $('chapterRuleList').innerHTML = rules.map((rule) => `
+      <article class="chapter-rule">
+        <p class="english-line">${renderLookupText(rule.en, rule.zh, 'narration')}</p>
+        <p class="chapter-rule-zh">${escapeHtml(rule.zh)}</p>
+      </article>`).join('');
+  }
+
+  function chapterHintData(item) {
+    if (item.scaffold) {
+      return {
+        template: item.scaffold.template || '',
+        example: item.scaffold.example || '',
+        exampleZh: item.scaffold.exampleZh || item.promptZh || ''
+      };
+    }
+    if (!item.check || !item.check.prompt) return { template: '', example: '', exampleZh: '' };
+    const answer = item.check.answers && item.check.answers.length
+      ? item.check.answers[0]
+      : item.check.answersByState && state.chapter.bag_status
+        ? (item.check.answersByState[state.chapter.bag_status] || [])[0]
+        : '';
+    return {
+      template: item.check.prompt,
+      example: answer ? item.check.prompt.replace(/_{2,}/, answer) : '',
+      exampleZh: item.promptZh || ''
+    };
+  }
+
+  function showChapterHint(item) {
+    hintShown = true;
+    document.querySelectorAll('#chapterBody .line-zh').forEach((line) => { line.hidden = false; });
+    const hint = chapterHintData(item);
+    $('chapterHintBox').hidden = false;
+    $('chapterHintBox').innerHTML = `
+      <p>${escapeHtml(item.hint || item.promptZh || '先用短句完成当前交际目标。')}</p>
+      ${hint.template ? `<p><strong>句型：</strong>${renderLookupText(hint.template, '', currentSpeakKind)}</p>` : ''}
+      ${hint.example ? `<p><strong>示例：</strong>${renderLookupText(hint.example, hint.exampleZh, currentSpeakKind)}</p>` : ''}
+      ${hint.template || hint.example ? `
+        <div class="answer-actions">
+          <button class="secondary-btn" id="btnUseChapterHint" type="button">填入示例</button>
+          <button class="ghost-btn" id="btnSpeakChapterExample" type="button">听示例</button>
+        </div>` : ''}`;
+    if ($('btnUseChapterHint')) {
+      $('btnUseChapterHint').addEventListener('click', () => {
+        $('chapterAnswer').value = hint.template || hint.example;
+        $('chapterAnswer').focus();
+      });
+    }
+    if ($('btnSpeakChapterExample')) {
+      $('btnSpeakChapterExample').addEventListener('click', () => {
+        speakText(hint.example || hint.template, currentSpeakKind, state.chapter.band);
+      });
+    }
+  }
+
   function renderChapterItem() {
     const scene = currentScene();
     if (!scene) return renderEnding(ENGINE.resolveEnding(state.chapter));
+    pauseRecognition();
     $('chapterTask').textContent = `${scene.taskId} · ${taskById(scene.taskId).title}`;
     $('chapterScene').textContent = scene.title;
     $('chapterImage').hidden = !scene.image;
@@ -616,6 +720,7 @@
     $('chapterImage').alt = scene.title;
     $('chapterBandLive').value = state.chapter.band;
     renderTaskRail(scene);
+    renderChapterRules(scene);
     $('chapterChoices').innerHTML = '';
     $('chapterAnswerBox').hidden = true;
     $('chapterCheckBox').hidden = true;
@@ -645,9 +750,7 @@
       currentSpeakKind = item.voice || 'narration';
       lastChapterEnglish = english;
       lastChapterKind = currentSpeakKind;
-      $('chapterBody').innerHTML = item.type === 'npc'
-        ? lessonSpeakerLine(item.speaker, english, item.textZh || '')
-        : `<p class="eyebrow">SCENE</p><p class="english-line">${renderLookupText(english, item.textZh || '', currentSpeakKind)}</p><p class="line-zh" hidden>${escapeHtml(item.textZh || '')}</p>`;
+      $('chapterBody').innerHTML = chapterHistoryHtml(scene, state.chapter.itemIndex + 1);
       $('btnChapterContinue').hidden = false;
       return;
     }
@@ -656,15 +759,25 @@
       const prompt = displayProfileText(item.prompt);
       currentSpeakText = lastChapterEnglish;
       currentSpeakKind = lastChapterKind;
-      $('chapterBody').innerHTML = `<p class="eyebrow">YOUR TURN</p><h2>${renderLookupText(prompt, item.promptZh, 'officer')}</h2><p class="muted">Answer in English. Use “Hint” if you need Chinese support.</p>`;
+      $('chapterBody').innerHTML = `${chapterHistoryHtml(scene, state.chapter.itemIndex)}
+        <section class="chapter-turn">
+          <p class="eyebrow">YOUR TURN</p>
+          <h2>${renderLookupText(prompt, item.promptZh, 'officer')}</h2>
+          <p class="muted">Answer in English. Use “Hint” if you need Chinese support.</p>
+        </section>`;
       $('chapterAnswerBox').hidden = false;
       $('chapterAnswer').value = '';
-      $('chapterHintBox').textContent = [item.promptZh, item.hint || '可以先用短句完成交际目标；系统会再检查目标形式。'].filter(Boolean).join(' ');
+      resumeRecognitionIfDesired();
       return;
     }
 
     if (item.type === 'choice') {
-      $('chapterBody').innerHTML = `<p class="eyebrow">CHOICE</p><h2>${escapeHtml(item.prompt)}</h2><p class="muted">${escapeHtml(item.promptZh || '')}</p>`;
+      $('chapterBody').innerHTML = `${chapterHistoryHtml(scene, state.chapter.itemIndex)}
+        <section class="chapter-turn">
+          <p class="eyebrow">CHOICE</p>
+          <h2>${escapeHtml(item.prompt)}</h2>
+          <p class="muted">${escapeHtml(item.promptZh || '')}</p>
+        </section>`;
       $('btnChapterSpeak').hidden = true;
       item.options.forEach((option) => {
         const button = document.createElement('button');
@@ -740,6 +853,7 @@
     if (!answer.trim()) {
       $('chapterFeedback').className = 'feedback warn';
       $('chapterFeedback').textContent = '先输入一句或点“开始说”。';
+      showChapterHint(item);
       return;
     }
     const result = ENGINE.evaluateRule(item.rule, answer);
@@ -748,6 +862,7 @@
       $('chapterFeedback').textContent = result.intentOK
         ? `交际意图是对的，但还缺少 ${result.missingFacts || 1} 项信息。`
         : '这个回答还没有完成当前交际目标。可以在提示后重说。';
+      showChapterHint(item);
       return;
     }
     state.chapter = ENGINE.addChapterEvidence(state.chapter, item.abilityId, result);
@@ -758,6 +873,7 @@
       ? '任务通过，目标形式也出现了。'
       : '任务通过。目标形式还不稳定，后续复习会再次抽取。';
     $('btnSubmitChapterAnswer').disabled = true;
+    pauseRecognition();
     if (item.check) {
       pendingChapterCheck = item.check;
       $('chapterCheckPrompt').textContent = item.check.prompt;
@@ -851,6 +967,7 @@
       toast('当前浏览器不能播放语音，请先看屏幕文本。');
       return;
     }
+    pauseRecognition();
     root.speechSynthesis.cancel();
     const utterance = new root.SpeechSynthesisUtterance(text);
     const voice = pickVoice(kind);
@@ -858,32 +975,145 @@
     utterance.lang = voice ? voice.lang : 'en-US';
     utterance.rate = band === 'L0' ? 0.72 : band === 'L2' ? 1.0 : 0.86;
     utterance.pitch = kind === 'driver' ? 0.9 : 1;
+    utterance.onend = () => resumeRecognitionIfDesired();
     root.speechSynthesis.speak(utterance);
   }
 
-  function startRecognition(inputId, submitFn) {
+  function micButtonFor(inputId) {
+    if (inputId === 'answerInput') return $('btnMic');
+    if (inputId === 'chapterAnswer') return $('btnChapterMic');
+    return null;
+  }
+
+  function answerUiReady(inputId) {
+    const box = inputId === 'answerInput' ? $('answerBox') : $('chapterAnswerBox');
+    const submit = inputId === 'answerInput' ? $('btnSubmitAnswer') : $('btnSubmitChapterAnswer');
+    if (!box || !submit || box.hidden || submit.disabled) return false;
+    const screen = box.closest('.screen');
+    return !screen || !screen.hidden;
+  }
+
+  function updateMicUi() {
+    const button = micButtonFor(recognitionInputId);
+    if (!button) return;
+    button.classList.toggle('on', micDesired);
+    button.setAttribute('aria-pressed', String(micDesired));
+    button.textContent = micDesired
+      ? recognitionRunning ? '正在听 · 点一下停止' : '持续聆听已开启 · 点一下停止'
+      : '开始说';
+  }
+
+  function clearRecognitionRestart() {
+    if (recognitionRestartTimer) clearTimeout(recognitionRestartTimer);
+    recognitionRestartTimer = null;
+  }
+
+  function pauseRecognition() {
+    clearRecognitionRestart();
+    const current = recognition;
+    recognition = null;
+    recognitionRunning = false;
+    if (current) {
+      try { current.abort(); } catch (error) {}
+    }
+    updateMicUi();
+  }
+
+  function stopMic() {
+    micDesired = false;
+    pauseRecognition();
+    recognitionInputId = '';
+    recognitionSubmitFn = null;
+  }
+
+  function scheduleRecognitionRestart() {
+    clearRecognitionRestart();
+    if (!micDesired || !recognitionInputId || !recognitionSubmitFn || !answerUiReady(recognitionInputId)) return;
+    recognitionRestartTimer = setTimeout(() => {
+      recognitionRestartTimer = null;
+      startRecognitionSession();
+    }, 50);
+  }
+
+  function startRecognitionSession() {
+    if (!micDesired || recognition || !answerUiReady(recognitionInputId)) return;
     const Recognizer = root.SpeechRecognition || root.webkitSpeechRecognition;
     if (!Recognizer) {
       toast('当前浏览器不支持语音识别，可以先用文本输入。');
+      stopMic();
       return;
     }
+    let session;
     try {
-      if (recognition) recognition.abort();
-      recognition = new Recognizer();
-      recognition.lang = 'en-US';
-      recognition.interimResults = false;
-      recognition.maxAlternatives = 1;
-      recognition.onresult = (event) => {
-        const text = event.results[0][0].transcript;
-        $(inputId).value = text;
-        submitFn();
+      if (root.speechSynthesis) root.speechSynthesis.cancel();
+      session = new Recognizer();
+      recognition = session;
+      session.lang = 'en-US';
+      session.interimResults = false;
+      session.maxAlternatives = 1;
+      session.onstart = () => {
+        if (recognition !== session) return;
+        recognitionRunning = true;
+        updateMicUi();
       };
-      recognition.onerror = () => toast('没有收到语音结果，可以再试或直接输入。');
-      recognition.start();
-      toast('正在听，请说英语。');
+      session.onresult = (event) => {
+        if (recognition !== session) return;
+        const text = event.results[0][0].transcript;
+        $(recognitionInputId).value = text;
+        if (recognitionSubmitFn) recognitionSubmitFn();
+      };
+      session.onerror = (event) => {
+        if (recognition !== session) return;
+        const code = event && event.error;
+        if (code === 'not-allowed' || code === 'service-not-allowed') {
+          toast('麦克风权限不可用，可以先用文本输入。');
+          stopMic();
+          return;
+        }
+        toast('没有收到语音结果，正在继续听；也可以直接输入。');
+      };
+      session.onend = () => {
+        if (recognition !== session) return;
+        recognition = null;
+        recognitionRunning = false;
+        updateMicUi();
+        if (micDesired && answerUiReady(recognitionInputId)) scheduleRecognitionRestart();
+      };
+      session.start();
+      recognitionRunning = true;
+      updateMicUi();
     } catch (error) {
+      if (recognition === session) recognition = null;
+      recognitionRunning = false;
+      updateMicUi();
       toast('麦克风暂时不可用，可以先用文本输入。');
     }
+  }
+
+  function resumeRecognitionIfDesired() {
+    if (!micDesired || !recognitionInputId || !recognitionSubmitFn) {
+      updateMicUi();
+      return;
+    }
+    if (!answerUiReady(recognitionInputId)) {
+      pauseRecognition();
+      return;
+    }
+    startRecognitionSession();
+  }
+
+  function startRecognition(inputId, submitFn) {
+    if (micDesired && recognitionInputId === inputId) {
+      stopMic();
+      return;
+    }
+    micDesired = true;
+    recognitionInputId = inputId;
+    recognitionSubmitFn = submitFn;
+    pauseRecognition();
+    updateMicUi();
+    resumeRecognitionIfDesired();
+    if (micDesired) toast('正在持续聆听；切换题目后会继续听。');
   }
 
   function exportSave() {
@@ -1018,9 +1248,9 @@
     $('btnSubmitChapterAnswer').addEventListener('click', submitChapterAnswer);
     $('btnSubmitChapterCheck').addEventListener('click', submitChapterCheck);
     $('btnChapterHint').addEventListener('click', () => {
-      hintShown = true;
-      document.querySelectorAll('#chapterBody .line-zh').forEach((line) => { line.hidden = false; });
-      $('chapterHintBox').hidden = false;
+      const scene = currentScene();
+      const item = scene && scene.items[state.chapter.itemIndex];
+      if (item) showChapterHint(item);
     });
     $('btnChapterMic').addEventListener('click', () => startRecognition('chapterAnswer', submitChapterAnswer));
     $('btnChapterSpeak').addEventListener('click', () => speakText(currentSpeakText, currentSpeakKind, state.chapter ? state.chapter.band : state.band));

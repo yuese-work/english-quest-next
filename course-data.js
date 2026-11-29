@@ -489,7 +489,7 @@
 
   const npc = (id, speaker, voice, text, textZh) => ({ id, type: 'npc', speaker, voice, text, textZh });
   const narration = (id, text, textZh) => ({ id, type: 'narration', text: { L0: text, L1: text, L2: text }, textZh });
-  const says = (id, prompt, promptZh, abilityId, rule, hint) => ({ id, type: 'speak', prompt, promptZh, abilityId, rule, hint });
+  const says = (id, prompt, promptZh, abilityId, rule, hint, scaffold) => ({ id, type: 'speak', prompt, promptZh, abilityId, rule, hint, scaffold });
 
   const tasks = [
     { id: 'CH1-T1', title: '入境问答', order: 1 },
@@ -517,8 +517,10 @@
           { L0: 'Thank you. Why are you here?', L1: "Thank you. What's the purpose of your visit?", L2: 'Thank you. What brings you to Osaka?' },
           '谢谢。你来的目的是什么？'),
         says('T1-05', 'Explain the purpose of your visit.', '说明来意。', 'CH1-A02',
-          { intent: /(?:sightseeing|holiday|business|family|study|student|tourist)/i,
-            form: /(?:here for|here to|on holiday|on business|visiting|tourist)/i }),
+          { intent: /(?:sightsee|tourist|tourism|travel|trip|vacation|holiday|business|work|family|friend|study|student|school|visit|explore)/i,
+            form: /(?:here for|here to|on holiday|on vacation|on business|visiting|traveling|travelling)/i },
+          '先说要做什么，例如观光、商务、探亲或学习。可以短句回答。',
+          { template: 'I’m here for ___.', example: "I'm here for sightseeing.", exampleZh: '我来这里观光。' }),
         npc('T1-06', 'Officer Sato', 'officer',
           { L0: 'How long will you stay?', L1: 'How long are you staying?', L2: 'How long are you planning to stay?' },
           '你打算待多久？'),
