@@ -2,14 +2,14 @@
   const npc = (id, speaker, voice, text, textZh) => ({ id, type: 'npc', speaker, voice, text, textZh });
   const narration = (id, text, textZh) => ({ id, type: 'narration', text: { L0: text, L1: text, L2: text }, textZh });
   const says = (id, prompt, promptZh, abilityId, rule, check) => ({ id, type: 'speak', prompt, promptZh, abilityId, rule, check });
-  const activeRule = (en, zh) => ({ en, zh });
+  const activeRule = (id, revealItemId, en, zh) => ({ id, revealItemId, en, zh });
   const currentRules = {
-    signIn: activeRule('Sign in at 01:50.', '1:50 签到。'),
-    eastStairwell: activeRule('From 02:00 to 03:00, use the east stairwell only.', '2:00 到 3:00 只能走东侧楼梯。'),
-    visitorTwice: activeRule('Do not answer a knock unless the visitor says your name twice.', '访客必须说两次你的名字，才能应门。'),
-    westElevator: activeRule('After 02:15, use the west elevator only if the keypad shows 7.', '2:15 后，只有按键屏显示 7 时才能使用西侧电梯。'),
-    amendment: activeRule('AMENDMENT: At and after 02:15, the west elevator is permitted when the keypad shows 7.', '修订：从 2:15 起，按键屏显示 7 时允许使用西侧电梯。'),
-    westDoor: activeRule('Never open the west door. Security staff use the east entrance.', '绝不能打开西门。保安人员使用东侧入口。')
+    signIn: activeRule('RULE-SIGN-IN', 'RH1-02A', 'Sign in at 01:50.', '1:50 签到。'),
+    eastStairwell: activeRule('RULE-EAST-STAIRWELL', 'RH1-02B', 'From 02:00 to 03:00, use the east stairwell only.', '2:00 到 3:00 只能走东侧楼梯。'),
+    visitorTwice: activeRule('RULE-VISITOR-TWICE', 'RH1-02C', 'Do not answer a knock unless the visitor says your name twice.', '访客必须说两次你的名字，才能应门。'),
+    westElevator: activeRule('RULE-WEST-ELEVATOR', 'RH1-02D', 'After 02:15, use the west elevator only if the keypad shows 7.', '2:15 后，只有按键屏显示 7 时才能使用西侧电梯。'),
+    amendment: activeRule('RULE-AMENDMENT', 'RH2-02', 'AMENDMENT: At and after 02:15, the west elevator is permitted when the keypad shows 7.', '修订：从 2:15 起，按键屏显示 7 时允许使用西侧电梯。'),
+    westDoor: activeRule('RULE-WEST-DOOR', 'RH4-02', 'Never open the west door. Security staff use the east entrance.', '绝不能打开西门。保安人员使用东侧入口。')
   };
 
   const tasks = [
@@ -29,9 +29,10 @@
         npc('RH1-01', '值班主管 Mara', 'officer',
           { L0: 'Read the rules before 2 a.m.', L1: 'Read the night rules before two a.m. Sign in at one fifty.', L2: 'Please read the night rules before two a.m. and sign in by one fifty.' },
           '请在凌晨两点前阅读夜间规则，并在 1:50 前签到。'),
-        narration('RH1-02',
-          'NIGHT RULES: 1. Sign in at 01:50. 2. From 02:00 to 03:00, use the east stairwell only. 3. Do not answer a knock unless the visitor says your name twice. 4. The west elevator may be used only after 02:15 if the keypad shows 7.',
-          '夜间规则：1:50 签到；2:00 到 3:00 只能走东侧楼梯；访客必须说两次你的名字才能应门；2:15 后只有在按键屏显示 7 时才能使用西侧电梯。'),
+        narration('RH1-02A', 'Night rule 1: Sign in at 01:50.', '夜间规则第 1 条：1:50 签到。'),
+        narration('RH1-02B', 'Night rule 2: From 02:00 to 03:00, use the east stairwell only.', '夜间规则第 2 条：2:00 到 3:00 只能走东侧楼梯。'),
+        narration('RH1-02C', 'Night rule 3: Do not answer a knock unless the visitor says your name twice.', '夜间规则第 3 条：访客必须说两次你的名字，才能应门。'),
+        narration('RH1-02D', 'Night rule 4: The west elevator may be used only after 02:15 if the keypad shows 7.', '夜间规则第 4 条：2:15 后，只有按键屏显示 7 时才能使用西侧电梯。'),
         {
           id: 'RH1-03', type: 'choice', prompt: 'At 02:10, which route do the rules allow?', promptZh: '2:10 允许走哪条路线？',
           options: [

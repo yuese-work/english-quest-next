@@ -1,5 +1,11 @@
 (function initCourseApp(root) {
   const SAVE_KEY = 'eng_next_v1';
+  const BASIC_STORY_BAND = 'L0';
+  const SPEECH_RATES = [
+    { id: 'slow', label: '慢速', display: '0.7', value: 0.7 },
+    { id: 'normal', label: '正常', display: '0.85', value: 0.85 },
+    { id: 'fast', label: '快速', display: '1.0', value: 1.0 }
+  ];
   const DATA = root.CourseData;
   const ENGINE = root.CourseEngine;
   const LOOKUP = root.CourseLookup;
@@ -84,10 +90,40 @@
       version: 1,
       profile: { ...DEFAULT_PROFILE },
       band: 'L1',
-      storyVersion: 'L1',
+      storyVersion: BASIC_STORY_BAND,
+      speechRate: 'slow',
       camp: ENGINE.createCampProgress(),
       stories: { airport: null, rules_horror: null },
       chapter: null
+    };
+  }
+
+  function normalizeStoryState(story) {
+    if (!story || typeof story !== 'object') return null;
+    return {
+      ...story,
+      band: BASIC_STORY_BAND,
+      revealedRuleIds: Array.isArray(story.revealedRuleIds) ? story.revealedRuleIds : []
+    };
+  }
+
+  function normalizeLoadedState(parsed) {
+    const rateExists = SPEECH_RATES.some((rate) => rate.id === parsed.speechRate);
+    return {
+      ...defaultState(),
+      ...parsed,
+      profile: { ...DEFAULT_PROFILE, ...(parsed.profile || {}) },
+      storyVersion: BASIC_STORY_BAND,
+      speechRate: rateExists ? parsed.speechRate : 'slow',
+      camp: {
+        ...ENGINE.createCampProgress(),
+        ...(parsed.camp || {})
+      },
+      stories: {
+        airport: normalizeStoryState(parsed.stories && parsed.stories.airport),
+        rules_horror: normalizeStoryState(parsed.stories && parsed.stories.rules_horror)
+      },
+      chapter: normalizeStoryState(parsed.chapter)
     };
   }
 
@@ -95,20 +131,7 @@
     try {
       const parsed = JSON.parse(root.localStorage.getItem(SAVE_KEY));
       if (!parsed || typeof parsed !== 'object') return defaultState();
-      return {
-        ...defaultState(),
-        ...parsed,
-        profile: { ...DEFAULT_PROFILE, ...(parsed.profile || {}) },
-        storyVersion: parsed.storyVersion || (parsed.chapter && parsed.chapter.band) || 'L1',
-        camp: {
-          ...ENGINE.createCampProgress(),
-          ...(parsed.camp || {})
-        },
-        stories: {
-          airport: parsed.stories && parsed.stories.airport ? parsed.stories.airport : null,
-          rules_horror: parsed.stories && parsed.stories.rules_horror ? parsed.stories.rules_horror : null
-        }
-      };
+      return normalizeLoadedState(parsed);
     } catch (error) {
       return defaultState();
     }
@@ -117,13 +140,16 @@
   function saveState() {
     try {
       if (state.chapter) {
+        state.chapter.band = BASIC_STORY_BAND;
         state.stories[state.chapter.storyId || 'airport'] = state.chapter;
       }
+      state.storyVersion = BASIC_STORY_BAND;
       root.localStorage.setItem(SAVE_KEY, JSON.stringify({
         version: state.version,
         profile: state.profile,
         band: state.band,
         storyVersion: state.storyVersion,
+        speechRate: state.speechRate,
         camp: state.camp,
         stories: state.stories,
         chapter: state.chapter
@@ -159,8 +185,25 @@
     $('profileLodging').value = state.profile.lodging || '';
     $('profileCity').value = state.profile.city || '';
     $('bandSelect').value = state.band || 'L1';
-    $('chapterBand').value = state.storyVersion || 'L1';
-    $('rulesBand').value = state.storyVersion || 'L1';
+    renderSpeechRateControl();
+  }
+
+  function currentSpeechRate() {
+    return SPEECH_RATES.find((rate) => rate.id === state.speechRate) || SPEECH_RATES[0];
+  }
+
+  function renderSpeechRateControl() {
+    const rate = currentSpeechRate();
+    $('btnSpeechRate').textContent = `语速：${rate.label} ${rate.display}×`;
+  }
+
+  function cycleSpeechRate() {
+    const currentIndex = SPEECH_RATES.findIndex((rate) => rate.id === state.speechRate);
+    const next = SPEECH_RATES[(currentIndex + 1) % SPEECH_RATES.length];
+    state.speechRate = next.id;
+    renderSpeechRateControl();
+    saveState();
+    toast(`英文播放语速：${next.label} ${next.display}×`);
   }
 
   function readProfile() {
@@ -529,26 +572,23 @@
   }
 
   function renderChapterStart() {
-    $('chapterBand').value = state.storyVersion || 'L1';
     $('btnContinueChapter').hidden = !state.stories.airport;
     showScreen('screenChapterStart');
   }
 
   function renderRulesStart() {
-    $('rulesBand').value = state.storyVersion || 'L1';
     $('btnContinueRules').hidden = !state.stories.rules_horror;
     showScreen('screenRulesStart');
   }
 
   function startChapterNew() {
     readProfile();
-    const band = $('chapterBand').value || 'L1';
-    state.storyVersion = band;
+    state.storyVersion = BASIC_STORY_BAND;
     state.chapter = ENGINE.createChapterState({
       ...state.profile,
       lodging_name: state.profile.lodging,
       lodging_area: state.profile.city
-    }, band);
+    }, BASIC_STORY_BAND);
     state.chapter.storyId = 'airport';
     saveState();
     lastChapterEnglish = '';
@@ -560,21 +600,22 @@
   function continueChapter() {
     if (!state.stories.airport) return;
     state.chapter = state.stories.airport;
-    state.storyVersion = state.chapter.band;
+    state.chapter.band = BASIC_STORY_BAND;
+    state.storyVersion = BASIC_STORY_BAND;
     showScreen('screenChapter');
     renderChapterItem();
   }
 
   function startRulesStory() {
     readProfile();
-    const band = $('rulesBand').value || 'L1';
-    state.storyVersion = band;
-    state.chapter = ENGINE.createChapterState(state.profile, band);
+    state.storyVersion = BASIC_STORY_BAND;
+    state.chapter = ENGINE.createChapterState(state.profile, BASIC_STORY_BAND);
     state.chapter.storyId = 'rules_horror';
     state.chapter.sceneId = 'RH-S1';
     state.chapter.taskId = 'RH-T1';
     state.chapter.rules_outcome = null;
     state.chapter.unsafe_rule_action = false;
+    state.chapter.revealedRuleIds = [];
     saveState();
     lastChapterEnglish = '';
     lastChapterKind = 'narration';
@@ -585,7 +626,8 @@
   function continueRulesStory() {
     if (!state.stories.rules_horror) return;
     state.chapter = state.stories.rules_horror;
-    state.storyVersion = state.chapter.band;
+    state.chapter.band = BASIC_STORY_BAND;
+    state.storyVersion = BASIC_STORY_BAND;
     showScreen('screenChapter');
     renderChapterItem();
   }
@@ -653,8 +695,26 @@
 
   function renderChapterRules(scene) {
     const rules = scene.rules || [];
-    $('chapterRulePanel').hidden = rules.length === 0;
-    $('chapterRuleList').innerHTML = rules.map((rule) => `
+    const visibleItemIds = new Set();
+    for (let index = 0; index <= state.chapter.itemIndex && index < scene.items.length; index++) {
+      const item = scene.items[index];
+      if (chapterItemVisible(item)) visibleItemIds.add(item.id);
+    }
+    const revealed = new Set(Array.isArray(state.chapter.revealedRuleIds) ? state.chapter.revealedRuleIds : []);
+    let changed = false;
+    rules.forEach((rule) => {
+      if (rule.revealItemId && visibleItemIds.has(rule.revealItemId) && !revealed.has(rule.id)) {
+        revealed.add(rule.id);
+        changed = true;
+      }
+    });
+    if (changed) {
+      state.chapter.revealedRuleIds = [...revealed];
+      saveState();
+    }
+    const visibleRules = rules.filter((rule) => revealed.has(rule.id));
+    $('chapterRulePanel').hidden = visibleRules.length === 0;
+    $('chapterRuleList').innerHTML = visibleRules.map((rule) => `
       <article class="chapter-rule">
         <p class="english-line">${renderLookupText(rule.en, rule.zh, 'narration')}</p>
         <p class="chapter-rule-zh">${escapeHtml(rule.zh)}</p>
@@ -718,9 +778,7 @@
     $('chapterImage').hidden = !scene.image;
     if (scene.image) $('chapterImage').src = scene.image;
     $('chapterImage').alt = scene.title;
-    $('chapterBandLive').value = state.chapter.band;
     renderTaskRail(scene);
-    renderChapterRules(scene);
     $('chapterChoices').innerHTML = '';
     $('chapterAnswerBox').hidden = true;
     $('chapterCheckBox').hidden = true;
@@ -743,6 +801,7 @@
       item = scene.items[state.chapter.itemIndex];
     }
     if (!item) return finishChapterScene(scene);
+    renderChapterRules(scene);
     if (item.type === 'narration' || item.type === 'npc') {
       const text = item.text ? (item.text[state.chapter.band] || item.text.L1) : '';
       const english = displayProfileText(text);
@@ -973,7 +1032,7 @@
     const voice = pickVoice(kind);
     if (voice) utterance.voice = voice;
     utterance.lang = voice ? voice.lang : 'en-US';
-    utterance.rate = band === 'L0' ? 0.72 : band === 'L2' ? 1.0 : 0.86;
+    utterance.rate = currentSpeechRate().value;
     utterance.pitch = kind === 'driver' ? 0.9 : 1;
     utterance.onend = () => resumeRecognitionIfDesired();
     root.speechSynthesis.speak(utterance);
@@ -1178,12 +1237,7 @@
       try {
         const parsed = JSON.parse(reader.result);
         if (!parsed || typeof parsed !== 'object') throw new Error('bad save');
-        state = {
-          ...defaultState(),
-          ...parsed,
-          profile: { ...DEFAULT_PROFILE, ...(parsed.profile || {}) },
-          camp: { ...ENGINE.createCampProgress(), ...(parsed.camp || {}) }
-        };
+        state = normalizeLoadedState(parsed);
         saveState();
         hydrateProfile();
         renderHome();
@@ -1200,22 +1254,7 @@
       $(id).addEventListener('change', readProfile);
       if ($(id).tagName === 'INPUT') $(id).addEventListener('blur', readProfile);
     });
-    $('chapterBand').addEventListener('change', () => {
-      state.storyVersion = $('chapterBand').value;
-      saveState();
-    });
-    $('rulesBand').addEventListener('change', () => {
-      state.storyVersion = $('rulesBand').value;
-      saveState();
-    });
-    $('chapterBandLive').addEventListener('change', () => {
-      if (!state.chapter) return;
-      state.chapter.band = $('chapterBandLive').value;
-      state.storyVersion = state.chapter.band;
-      saveState();
-      renderChapterItem();
-      toast('剧情版本已切换，从当前剧情项开始使用。');
-    });
+    $('btnSpeechRate').addEventListener('click', cycleSpeechRate);
     $('btnHome').addEventListener('click', renderHome);
     $('btnBaseCamp').addEventListener('click', renderCamp);
     $('btnHandbook').addEventListener('click', () => {

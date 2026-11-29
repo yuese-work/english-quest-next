@@ -6,7 +6,7 @@
   <meta http-equiv="Cache-Control" content="no-store">
   <meta http-equiv="Pragma" content="no-cache">
   <title>落地 · 新课程原型</title>
-  <link rel="stylesheet" href="styles.css?v=20261129-1">
+  <link rel="stylesheet" href="styles.css?v=20261129-2">
 </head>
 <body>
   <header class="topbar">
@@ -24,6 +24,7 @@
     <span id="instructionZh" hidden>点击带下划线的单词或短语查看含义；点击“整句”查看完整翻译。</span>
     <button class="ghost-btn" id="btnInstructionZh" type="button">中文说明</button>
     <button class="ghost-btn" id="btnHandbook" type="button">知识手册</button>
+    <button class="ghost-btn speech-rate-btn" id="btnSpeechRate" type="button" aria-label="调节英文播放语速">语速：慢速 0.7×</button>
   </div>
 
   <main id="app">
@@ -31,7 +32,7 @@
       <div class="hero card">
         <p class="eyebrow">ADULT ENGLISH · FOUNDATION TO FIRST STORY</p>
         <h1>先学得会，<br>再把英语用出去。</h1>
-        <p class="lead">基础营覆盖 L0–L2。第一章从入境、行李和接机开始，三种内容版本共用同一条故事线。</p>
+        <p class="lead">基础营覆盖 L0–L2。第一章从入境、行李和接机开始；剧情统一使用基础版，英文语速可单独调节。</p>
         <div class="hero-actions">
           <button class="primary-btn" id="btnBaseCamp" type="button">进入基础营</button>
           <button class="secondary-btn" id="btnChapterOne" type="button">第一章 · 出国</button>
@@ -77,7 +78,7 @@
             <button class="secondary-btn" id="btnImport" type="button">导入存档</button>
             <button class="ghost-btn danger" id="btnReset" type="button">清空原型记录</button>
           </div>
-          <div class="notice" id="saveNotice">完成关卡、跳过或切换基础营等级、剧情版本后会立即保存。</div>
+          <div class="notice" id="saveNotice">完成关卡、跳过或切换基础营等级和英文语速后会立即保存。</div>
         </section>
       </div>
     </section>
@@ -160,18 +161,11 @@
           <span class="pill">2 条接机分支</span>
           <span class="pill">3 个结局</span>
         </div>
-        <label class="band-choice">本章版本
-          <select id="chapterBand">
-            <option value="L0">基础版 · 慢速与完整支架</option>
-            <option value="L1">标准版 · 标准对话</option>
-            <option value="L2">进阶版 · 自然语速与自由回答</option>
-          </select>
-        </label>
         <div class="hero-actions">
           <button class="primary-btn" id="btnStartChapter" type="button">开始本章</button>
           <button class="secondary-btn" id="btnContinueChapter" type="button" hidden>继续上次进度</button>
         </div>
-        <p class="muted">内容版本可在任务结算点切换；剧情、分支和学习证据不会重置。</p>
+        <p class="muted">本章固定使用基础版内容；英文语速可在顶部单独调节。</p>
       </div>
     </section>
 
@@ -186,18 +180,11 @@
           <span class="pill">条件与推断</span>
           <span class="pill">口头总结</span>
         </div>
-        <label class="band-choice">内容版本
-          <select id="rulesBand">
-            <option value="L0">基础版 · 短句与完整支架</option>
-            <option value="L1">标准版 · 标准阅读</option>
-            <option value="L2">进阶版 · 自然学术表达</option>
-          </select>
-        </label>
         <div class="hero-actions">
           <button class="primary-btn" id="btnStartRules" type="button">开始序章</button>
           <button class="secondary-btn" id="btnContinueRules" type="button" hidden>继续规则怪谈</button>
         </div>
-        <p class="muted">本剧本首批 6 个任务均已回链到四级与 IELTS Academic 已登记能力节点。</p>
+        <p class="muted">本剧本固定使用基础版内容，并已回链到四级与 IELTS Academic 已登记能力节点。</p>
       </div>
     </section>
 
@@ -209,13 +196,6 @@
             <h1 id="chapterScene">剧情</h1>
           </div>
           <div class="chapter-tools">
-            <label class="compact-select">版本
-              <select id="chapterBandLive">
-                <option value="L0">基础版</option>
-                <option value="L1">标准版</option>
-                <option value="L2">进阶版</option>
-              </select>
-            </label>
             <button class="ghost-btn" id="btnChapterMap" type="button">章节入口</button>
           </div>
         </div>
@@ -223,8 +203,8 @@
         <div class="scene-card card">
           <img id="chapterImage" alt="">
           <aside class="chapter-rules" id="chapterRulePanel" hidden>
-            <p class="eyebrow">CURRENT RULES</p>
-            <h2>当前有效规则</h2>
+            <p class="eyebrow">RULES READ SO FAR</p>
+            <h2>当前已读规则</h2>
             <div class="chapter-rule-list" id="chapterRuleList"></div>
           </aside>
           <div class="scene-copy" id="chapterBody"></div>
@@ -283,12 +263,12 @@
     </section>
   </div>
 
-  <script src="course-data.js?v=20261129-1"></script>
-  <script src="engine.js?v=20261129-1"></script>
-  <script src="lookup.js?v=20261129-1"></script>
-  <script src="handbook-data.js?v=20261129-1"></script>
-  <script src="exam-knowledge.js?v=20261129-1"></script>
-  <script src="rules-story-data.js?v=20261129-1"></script>
-  <script src="app.js?v=20261129-1"></script>
+  <script src="course-data.js?v=20261129-2"></script>
+  <script src="engine.js?v=20261129-2"></script>
+  <script src="lookup.js?v=20261129-2"></script>
+  <script src="handbook-data.js?v=20261129-2"></script>
+  <script src="exam-knowledge.js?v=20261129-2"></script>
+  <script src="rules-story-data.js?v=20261129-2"></script>
+  <script src="app.js?v=20261129-2"></script>
 </body>
 </html>

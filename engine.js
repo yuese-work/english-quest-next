@@ -125,6 +125,7 @@
       destination_confirmed: false,
       bag_told_to_driver: false,
       left_pickup_without_confirmation: false,
+      revealedRuleIds: [],
       endingId: null,
       evidence: []
     };
