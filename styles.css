@@ -49,6 +49,15 @@ h2 { font-family: Georgia, "Songti SC", serif; }
 .brand { text-align: center; line-height: 1.1; }
 .brand strong { display: block; font-family: Georgia, serif; font-size: 19px; }
 .brand span { color: var(--muted); font-size: 10px; letter-spacing: .13em; text-transform: uppercase; }
+.brand .build-version {
+  display: block;
+  margin-top: 4px;
+  color: var(--teal-dark);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: none;
+}
 .save-badge {
   justify-self: end;
   padding: 6px 9px;

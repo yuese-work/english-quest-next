@@ -1,5 +1,6 @@
 (function initCourseApp(root) {
   const SAVE_KEY = 'eng_next_v1';
+  const BUILD_VERSION = '20261202-3';
   const BASIC_STORY_BAND = 'L0';
   const SPEECH_RATES = [
     { id: 'slow', label: '慢速', display: '0.7', value: 0.7 },
@@ -182,9 +183,21 @@
       userAgent: root.navigator.userAgent || '',
       language: root.navigator.language || '',
       visibility: document.visibilityState || '',
+      buildVersion: BUILD_VERSION,
       speechRecognition: Boolean(root.SpeechRecognition || root.webkitSpeechRecognition),
       mediaDevices: Boolean(root.navigator.mediaDevices && root.navigator.mediaDevices.getUserMedia)
     };
+  }
+
+  function syncBuildVersion() {
+    $('buildVersion').textContent = `v${BUILD_VERSION}`;
+    try {
+      const url = new URL(root.location.href);
+      if (url.protocol.startsWith('http') && url.searchParams.get('v') !== BUILD_VERSION) {
+        url.searchParams.set('v', BUILD_VERSION);
+        root.history.replaceState(null, '', url.toString());
+      }
+    } catch (error) {}
   }
 
   function getMicLog() {
@@ -1574,6 +1587,7 @@
   function init() {
     if (mounted) return;
     mounted = true;
+    syncBuildVersion();
     state = loadState();
     bindEvents();
     hydrateProfile();
