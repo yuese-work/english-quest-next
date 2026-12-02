@@ -530,6 +530,41 @@ textarea { resize: vertical; line-height: 1.55; }
   font-size: 22px;
   line-height: 1;
 }
+.mic-log-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  display: grid;
+  place-items: center;
+  padding: 14px;
+  background: rgba(7, 30, 30, .42);
+}
+.mic-log-sheet {
+  position: relative;
+  width: min(100%, 760px);
+  max-height: calc(100vh - 28px);
+  overflow: auto;
+  padding: 24px;
+  border-radius: 22px;
+  background: #fffdf8;
+  box-shadow: 0 24px 80px rgba(11, 44, 42, .34);
+}
+.mic-log-sheet h2 { margin: 4px 36px 10px 0; }
+.mic-log-output {
+  min-height: 220px;
+  max-height: 52vh;
+  overflow: auto;
+  margin: 16px 0 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #102e2d;
+  color: #effaf6;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 
 @media (max-width: 900px) {
   .course-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }

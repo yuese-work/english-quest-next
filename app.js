@@ -43,6 +43,9 @@
   let pendingChapterCheck = null;
   let lessonFailures = 0;
   let lookupSpeech = '';
+  let micLogEntries = [];
+  let micLogStartedAt = 0;
+  let micSessionSeq = 0;
 
   function $(id) {
     return document.getElementById(id);
@@ -170,6 +173,114 @@
     el.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { el.hidden = true; }, 2600);
+  }
+
+  function currentMicEnvironment() {
+    return {
+      page: root.location.href,
+      secureContext: Boolean(root.isSecureContext),
+      userAgent: root.navigator.userAgent || '',
+      language: root.navigator.language || '',
+      visibility: document.visibilityState || '',
+      speechRecognition: Boolean(root.SpeechRecognition || root.webkitSpeechRecognition),
+      mediaDevices: Boolean(root.navigator.mediaDevices && root.navigator.mediaDevices.getUserMedia)
+    };
+  }
+
+  function getMicLog() {
+    return {
+      generatedAt: new Date().toISOString(),
+      environment: currentMicEnvironment(),
+      events: [...micLogEntries]
+    };
+  }
+
+  function formatMicLog() {
+    return JSON.stringify(getMicLog(), null, 2);
+  }
+
+  function renderMicLog() {
+    const output = $('micLogOutput');
+    if (output) output.textContent = formatMicLog();
+  }
+
+  function logMic(event, details) {
+    if (!micLogStartedAt) micLogStartedAt = Date.now();
+    const entry = {
+      at: new Date().toISOString(),
+      elapsedMs: Date.now() - micLogStartedAt,
+      event,
+      ...(details && typeof details === 'object' ? details : { detail: details })
+    };
+    micLogEntries.push(entry);
+    if (micLogEntries.length > 300) micLogEntries = micLogEntries.slice(-300);
+    renderMicLog();
+  }
+
+  function openMicLog() {
+    renderMicLog();
+    logMic('log:open');
+    $('micLogPanel').hidden = false;
+  }
+
+  async function probeMicrophone() {
+    logMic('probe:start');
+    logMic('probe:environment', currentMicEnvironment());
+    try {
+      if (root.navigator.permissions && root.navigator.permissions.query) {
+        try {
+          const permission = await root.navigator.permissions.query({ name: 'microphone' });
+          logMic('probe:permission', { state: permission.state });
+        } catch (error) {
+          logMic('probe:permission-error', { name: error.name, message: error.message });
+        }
+      }
+      if (!root.navigator.mediaDevices || !root.navigator.mediaDevices.getUserMedia) {
+        logMic('probe:error', { name: 'NotSupported', message: 'getUserMedia unavailable' });
+        return;
+      }
+      const stream = await root.navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      const tracks = stream.getTracks().map((track) => ({
+        kind: track.kind,
+        label: track.label,
+        readyState: track.readyState,
+        settings: typeof track.getSettings === 'function' ? track.getSettings() : {}
+      }));
+      stream.getTracks().forEach((track) => track.stop());
+      logMic('probe:success', {
+        tracks: tracks.map((track, index) => ({
+          ...track,
+          readyStateAfterStop: stream.getTracks()[index].readyState
+        }))
+      });
+    } catch (error) {
+      logMic('probe:error', { name: error.name || 'Error', message: error.message || String(error) });
+    }
+  }
+
+  async function copyMicLog() {
+    const text = formatMicLog();
+    try {
+      if (root.navigator.clipboard && root.navigator.clipboard.writeText) {
+        await root.navigator.clipboard.writeText(text);
+        toast('麦克风日志已复制。');
+        logMic('log:copied');
+        return;
+      }
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      area.remove();
+      toast('麦克风日志已复制。');
+      logMic('log:copied');
+    } catch (error) {
+      logMic('log:copy-error', { name: error.name, message: error.message });
+      toast('复制失败，请长按日志手动复制。');
+    }
   }
 
   function showScreen(id) {
@@ -918,6 +1029,16 @@
       return;
     }
     const result = ENGINE.evaluateRule(item.rule, answer);
+    logMic('answer:submit', {
+      source: 'chapter',
+      itemId: item.id,
+      text: answer.trim(),
+      ok: result.ok,
+      intentOK: result.intentOK,
+      blocked: result.blocked,
+      formOK: result.formOK,
+      missingFacts: result.missingFacts
+    });
     if (!result.ok) {
       $('chapterFeedback').className = 'feedback warn';
       $('chapterFeedback').textContent = result.intentOK
@@ -1042,7 +1163,15 @@
     utterance.lang = voice ? voice.lang : 'en-US';
     utterance.rate = currentSpeechRate().value;
     utterance.pitch = kind === 'driver' ? 0.9 : 1;
-    utterance.onend = () => resumeRecognitionIfDesired();
+    utterance.onend = () => {
+      logMic('tts:end', { text });
+      resumeRecognitionIfDesired();
+    };
+    utterance.onerror = (event) => {
+      logMic('tts:error', { error: event && event.error, message: event && event.message });
+      toast('英文播放失败，可以再点一次或直接阅读文本。');
+    };
+    logMic('tts:start', { text, voice: voice ? voice.name : '', rate: utterance.rate });
     root.speechSynthesis.speak(utterance);
   }
 
@@ -1089,6 +1218,7 @@
 
   function stopMicWithStatus(message) {
     const inputId = recognitionInputId;
+    logMic('mic:stopped', { inputId, reason: message });
     micDesired = false;
     pauseRecognition();
     if (!inputId) return;
@@ -1135,6 +1265,7 @@
       stopMic();
       return;
     }
+    const sessionId = ++micSessionSeq;
     let session;
     let sessionSubmitted = false;
     let sessionHeardText = false;
@@ -1142,15 +1273,23 @@
       if (root.speechSynthesis) root.speechSynthesis.cancel();
       session = new Recognizer();
       recognition = session;
+      logMic('rec:create', { sessionId, inputId: recognitionInputId });
       session.lang = 'en-US';
       session.continuous = true;
       session.interimResults = true;
       session.maxAlternatives = 1;
       session.onstart = () => {
         if (recognition !== session) return;
+        logMic('rec:onstart', { sessionId });
         recognitionRunning = true;
         updateMicUi();
       };
+      session.onaudiostart = () => logMic('rec:audiostart', { sessionId });
+      session.onsoundstart = () => logMic('rec:soundstart', { sessionId });
+      session.onspeechstart = () => logMic('rec:speechstart', { sessionId });
+      session.onspeechend = () => logMic('rec:speechend', { sessionId });
+      session.onsoundend = () => logMic('rec:soundend', { sessionId });
+      session.onaudioend = () => logMic('rec:audioend', { sessionId });
       session.onresult = (event) => {
         if (recognition !== session) return;
         let finalText = '';
@@ -1163,6 +1302,12 @@
         }
         const text = (finalText || interimText).trim();
         if (!text) return;
+        logMic('rec:result', {
+          sessionId,
+          final: Boolean(finalText),
+          transcript: text,
+          resultIndex: event.resultIndex || 0
+        });
         sessionHeardText = true;
         recognitionEmptyEnds = 0;
         clearRecognitionWatchdog();
@@ -1174,6 +1319,7 @@
           recognitionWatchdogTimer = setTimeout(() => {
             recognitionWatchdogTimer = null;
             if (recognition !== session || sessionSubmitted) return;
+            logMic('rec:interim-submit', { sessionId, transcript: $(recognitionInputId).value });
             sessionSubmitted = true;
             if (recognitionSubmitFn) recognitionSubmitFn();
             if (recognition === session) {
@@ -1185,6 +1331,7 @@
       session.onerror = (event) => {
         if (recognition !== session) return;
         const code = event && event.error;
+        logMic('rec:error', { sessionId, error: code || '', message: event && event.message });
         if (code === 'not-allowed' || code === 'service-not-allowed') {
           stopMicWithStatus('麦克风权限不可用。可以点麦克风重试，或直接输入文字。');
           return;
@@ -1193,6 +1340,7 @@
       };
       session.onend = () => {
         if (recognition !== session) return;
+        logMic('rec:onend', { sessionId, heardText: sessionHeardText, submitted: sessionSubmitted });
         clearRecognitionWatchdog();
         if (!sessionSubmitted && sessionHeardText && recognitionSubmitFn) {
           sessionSubmitted = true;
@@ -1209,14 +1357,17 @@
         if (micDesired && answerUiReady(recognitionInputId)) scheduleRecognitionRestart();
       };
       session.start();
+      logMic('rec:start-called', { sessionId });
       recognitionRunning = true;
       updateMicUi();
       clearRecognitionWatchdog();
       recognitionWatchdogTimer = setTimeout(() => {
         if (recognition !== session) return;
+        logMic('watchdog:timeout', { sessionId, timeoutMs: 9000 });
         stopMicWithStatus('没有收到语音结果，麦克风已暂停。可以点麦克风重试，或直接输入文字。');
       }, 9000);
     } catch (error) {
+      logMic('rec:start-error', { sessionId, name: error.name, message: error.message });
       if (recognition === session) recognition = null;
       clearRecognitionWatchdog();
       recognitionRunning = false;
@@ -1238,7 +1389,13 @@
   }
 
   function startRecognition(inputId, submitFn) {
+    logMic('mic:click', {
+      inputId,
+      supported: Boolean(root.SpeechRecognition || root.webkitSpeechRecognition),
+      wasDesired: micDesired
+    });
     if (micDesired && recognitionInputId === inputId) {
+      logMic('mic:toggle-off', { inputId });
       stopMic();
       return;
     }
@@ -1391,6 +1548,19 @@
       $('instructionEn').hidden = showZh;
       $('btnInstructionZh').textContent = showZh ? 'English' : '中文说明';
     });
+    $('btnMicLog').addEventListener('click', openMicLog);
+    $('btnMicLogClose').addEventListener('click', () => { $('micLogPanel').hidden = true; });
+    $('micLogPanel').addEventListener('click', (event) => {
+      if (event.target === $('micLogPanel')) $('micLogPanel').hidden = true;
+    });
+    $('btnMicProbe').addEventListener('click', probeMicrophone);
+    $('btnMicLogCopy').addEventListener('click', copyMicLog);
+    $('btnMicLogClear').addEventListener('click', () => {
+      micLogEntries = [];
+      micLogStartedAt = Date.now();
+      logMic('log:clear');
+      renderMicLog();
+    });
     document.addEventListener('click', handleLookupClick);
     $('btnLookupClose').addEventListener('click', () => { $('lookupPanel').hidden = true; });
     $('lookupPanel').addEventListener('click', (event) => {
@@ -1412,7 +1582,8 @@
 
   root.CourseApp = {
     init,
-    getState() { return state; }
+    getState() { return state; },
+    getMicLog
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

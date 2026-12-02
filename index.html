@@ -6,7 +6,7 @@
   <meta http-equiv="Cache-Control" content="no-store">
   <meta http-equiv="Pragma" content="no-cache">
   <title>落地 · 新课程原型</title>
-  <link rel="stylesheet" href="styles.css?v=20261202-1">
+  <link rel="stylesheet" href="styles.css?v=20261202-2">
 </head>
 <body>
   <header class="topbar">
@@ -25,6 +25,7 @@
     <button class="ghost-btn" id="btnInstructionZh" type="button">中文说明</button>
     <button class="ghost-btn" id="btnHandbook" type="button">知识手册</button>
     <button class="ghost-btn speech-rate-btn" id="btnSpeechRate" type="button" aria-label="调节英文播放语速">语速：慢速 0.7×</button>
+    <button class="ghost-btn" id="btnMicLog" type="button">麦克风日志</button>
   </div>
 
   <main id="app">
@@ -263,12 +264,27 @@
     </section>
   </div>
 
-  <script src="course-data.js?v=20261202-1"></script>
-  <script src="engine.js?v=20261202-1"></script>
-  <script src="lookup.js?v=20261202-1"></script>
-  <script src="handbook-data.js?v=20261202-1"></script>
-  <script src="exam-knowledge.js?v=20261202-1"></script>
-  <script src="rules-story-data.js?v=20261202-1"></script>
-  <script src="app.js?v=20261202-1"></script>
+  <div class="mic-log-mask" id="micLogPanel" hidden>
+    <section class="mic-log-sheet" role="dialog" aria-modal="true" aria-labelledby="micLogTitle">
+      <button class="lookup-close" id="btnMicLogClose" type="button" aria-label="关闭">×</button>
+      <p class="eyebrow">MICROPHONE DIAGNOSTICS</p>
+      <h2 id="micLogTitle">麦克风日志</h2>
+      <p class="muted">日志只保存在当前页面，不上传。日志会包含识别出的英文文本；发送前可先检查内容。</p>
+      <div class="answer-actions">
+        <button class="secondary-btn" id="btnMicProbe" type="button">检测麦克风权限</button>
+        <button class="primary-btn" id="btnMicLogCopy" type="button">复制日志</button>
+        <button class="ghost-btn" id="btnMicLogClear" type="button">清空日志</button>
+      </div>
+      <pre class="mic-log-output" id="micLogOutput"></pre>
+    </section>
+  </div>
+
+  <script src="course-data.js?v=20261202-2"></script>
+  <script src="engine.js?v=20261202-2"></script>
+  <script src="lookup.js?v=20261202-2"></script>
+  <script src="handbook-data.js?v=20261202-2"></script>
+  <script src="exam-knowledge.js?v=20261202-2"></script>
+  <script src="rules-story-data.js?v=20261202-2"></script>
+  <script src="app.js?v=20261202-2"></script>
 </body>
 </html>
