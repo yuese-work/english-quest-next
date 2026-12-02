@@ -1,6 +1,6 @@
 (function initCourseApp(root) {
   const SAVE_KEY = 'eng_next_v1';
-  const BUILD_VERSION = '20261202-4';
+  const BUILD_VERSION = '20261202-5';
   const BASIC_STORY_BAND = 'L0';
   const SPEECH_RATES = [
     { id: 'slow', label: '慢速', display: '0.7', value: 0.7 },
@@ -36,6 +36,8 @@
   let recognitionWatchdogTimer = null;
   let recognitionEmptyEnds = 0;
   let micDesired = false;
+  let activeUtterance = null;
+  let ttsResumeReady = false;
   let currentSpeakText = '';
   let currentSpeakKind = 'narration';
   let lastChapterEnglish = '';
@@ -952,7 +954,7 @@
         </section>`;
       $('chapterAnswerBox').hidden = false;
       $('chapterAnswer').value = '';
-      resumeRecognitionIfDesired();
+      setMicTarget('chapterAnswer', submitChapterAnswer);
       return;
     }
 
@@ -1067,12 +1069,18 @@
     const recognitionNote = item.rule.recognitionNote && item.rule.recognitionNote.pattern.test(ENGINE.normalizeText(answer))
       ? item.rule.recognitionNote.text
       : '';
-    $('chapterFeedback').className = 'feedback good';
-    $('chapterFeedback').textContent = [
-      recognitionNote,
-      result.formOK ? '意思通过，可以继续。' : '意思通过，可以继续；目标形式后续会继续复习。',
-      standardAnswer ? `标准说法：${standardAnswer}` : ''
-    ].filter(Boolean).join(' ');
+    $('chapterFeedback').className = result.formOK ? 'feedback good' : 'feedback warn';
+    $('chapterFeedback').textContent = result.formOK
+      ? [
+          recognitionNote,
+          '意思和基本表达通过，可以继续。',
+          standardAnswer ? `标准说法：${standardAnswer}` : ''
+        ].filter(Boolean).join(' ')
+      : [
+          recognitionNote,
+          '已识别你的交际意图，但语序或目标形式有错误；修正后才能真正通过。',
+          standardAnswer ? `标准说法：${standardAnswer}` : ''
+        ].filter(Boolean).join(' ');
     $('btnSubmitChapterAnswer').disabled = true;
     pauseRecognition();
     if (item.check) {
@@ -1081,6 +1089,7 @@
       $('chapterCheckInput').value = '';
       $('chapterCheckBox').hidden = false;
       $('btnChapterContinue').hidden = true;
+      setMicTarget('chapterCheckInput', submitChapterCheck);
     } else {
       $('btnChapterContinue').hidden = false;
     }
@@ -1099,10 +1108,14 @@
       return;
     }
     $('chapterFeedback').className = 'feedback good';
-    $('chapterFeedback').textContent = '即时确认完成。剧情可以继续。';
+    $('chapterFeedback').textContent = '修正完成，任务通过。可以继续。';
     $('chapterCheckBox').hidden = true;
     $('btnChapterContinue').hidden = false;
     pendingChapterCheck = null;
+    pauseRecognition();
+    recognitionInputId = 'chapterAnswer';
+    recognitionSubmitFn = submitChapterAnswer;
+    updateMicUi();
   }
 
   function renderEnding(endingId) {
@@ -1168,19 +1181,30 @@
       toast('当前浏览器不能播放语音，请先看屏幕文本。');
       return;
     }
-    pauseRecognition();
+    const inputId = recognitionInputId;
+    const wasListening = micDesired || Boolean(recognition) || recognitionRunning;
+    stopMic();
+    logMic('audio:session-stop', { inputId, wasListening, reason: 'tts-start' });
+    activeUtterance = null;
     root.speechSynthesis.cancel();
     const utterance = new root.SpeechSynthesisUtterance(text);
+    activeUtterance = utterance;
+    ttsResumeReady = false;
     const voice = pickVoice(kind);
     if (voice) utterance.voice = voice;
     utterance.lang = voice ? voice.lang : 'en-US';
     utterance.rate = currentSpeechRate().value;
     utterance.pitch = kind === 'driver' ? 0.9 : 1;
     utterance.onend = () => {
+      if (activeUtterance !== utterance) return;
+      activeUtterance = null;
+      ttsResumeReady = true;
       logMic('tts:end', { text });
-      resumeRecognitionIfDesired();
     };
     utterance.onerror = (event) => {
+      if (activeUtterance !== utterance) return;
+      activeUtterance = null;
+      ttsResumeReady = true;
       logMic('tts:error', { error: event && event.error, message: event && event.message });
       toast('英文播放失败，可以再点一次或直接阅读文本。');
     };
@@ -1190,13 +1214,21 @@
 
   function micButtonFor(inputId) {
     if (inputId === 'answerInput') return $('btnMic');
-    if (inputId === 'chapterAnswer') return $('btnChapterMic');
+    if (inputId === 'chapterAnswer' || inputId === 'chapterCheckInput') return $('btnChapterMic');
     return null;
   }
 
   function answerUiReady(inputId) {
-    const box = inputId === 'answerInput' ? $('answerBox') : $('chapterAnswerBox');
-    const submit = inputId === 'answerInput' ? $('btnSubmitAnswer') : $('btnSubmitChapterAnswer');
+    const box = inputId === 'answerInput'
+      ? $('answerBox')
+      : inputId === 'chapterCheckInput'
+        ? $('chapterCheckBox')
+        : $('chapterAnswerBox');
+    const submit = inputId === 'answerInput'
+      ? $('btnSubmitAnswer')
+      : inputId === 'chapterCheckInput'
+        ? $('btnSubmitChapterCheck')
+        : $('btnSubmitChapterAnswer');
     if (!box || !submit || box.hidden || submit.disabled) return false;
     const screen = box.closest('.screen');
     return !screen || !screen.hidden;
@@ -1209,7 +1241,7 @@
       button.classList.remove('on');
       button.setAttribute('aria-pressed', 'false');
       button.disabled = true;
-      button.textContent = '先完成当前确认';
+      button.textContent = $('btnChapterContinue').hidden ? '等待下一题' : '点“继续”后恢复';
       return;
     }
     button.disabled = false;
@@ -1249,6 +1281,15 @@
     feedback.textContent = message;
   }
 
+  function setMicTarget(inputId, submitFn, autoStart) {
+    const changed = recognitionInputId !== inputId;
+    if (changed) pauseRecognition();
+    recognitionInputId = inputId;
+    recognitionSubmitFn = submitFn;
+    updateMicUi();
+    if (autoStart !== false) resumeRecognitionIfDesired();
+  }
+
   function pauseRecognition() {
     clearRecognitionRestart();
     clearRecognitionWatchdog();
@@ -1279,7 +1320,7 @@
   }
 
   function startRecognitionSession() {
-    if (!micDesired || recognition || !answerUiReady(recognitionInputId)) return;
+    if (!micDesired || recognition || activeUtterance || !answerUiReady(recognitionInputId)) return;
     const Recognizer = root.SpeechRecognition || root.webkitSpeechRecognition;
     if (!Recognizer) {
       toast('当前浏览器不支持语音识别，可以先用文本输入。');
@@ -1291,7 +1332,6 @@
     let sessionSubmitted = false;
     let sessionHeardText = false;
     try {
-      if (root.speechSynthesis) root.speechSynthesis.cancel();
       session = new Recognizer();
       recognition = session;
       logMic('rec:create', { sessionId, inputId: recognitionInputId });
@@ -1415,10 +1455,18 @@
       supported: Boolean(root.SpeechRecognition || root.webkitSpeechRecognition),
       wasDesired: micDesired
     });
+    if (activeUtterance) {
+      toast('英文播放结束后再点“开始说”。');
+      return;
+    }
     if (micDesired && recognitionInputId === inputId) {
       logMic('mic:toggle-off', { inputId });
       stopMic();
       return;
+    }
+    if (ttsResumeReady) {
+      logMic('mic:resume-after-tts', { inputId });
+      ttsResumeReady = false;
     }
     micDesired = true;
     recognitionEmptyEnds = 0;
@@ -1546,7 +1594,11 @@
       const item = scene && scene.items[state.chapter.itemIndex];
       if (item) showChapterHint(item);
     });
-    $('btnChapterMic').addEventListener('click', () => startRecognition('chapterAnswer', submitChapterAnswer));
+    $('btnChapterMic').addEventListener('click', () => {
+      const checkActive = !$('chapterCheckBox').hidden;
+      if (checkActive) startRecognition('chapterCheckInput', submitChapterCheck);
+      else startRecognition('chapterAnswer', submitChapterAnswer);
+    });
     $('btnChapterSpeak').addEventListener('click', () => speakText(currentSpeakText, currentSpeakKind, state.chapter ? state.chapter.band : state.band));
     $('btnEndingHome').addEventListener('click', renderHome);
     $('btnEndingRetry').addEventListener('click', retryBadEnding);
