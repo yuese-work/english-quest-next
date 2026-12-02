@@ -1,6 +1,6 @@
 (function initCourseApp(root) {
   const SAVE_KEY = 'eng_next_v1';
-  const BUILD_VERSION = '20261202-3';
+  const BUILD_VERSION = '20261202-4';
   const BASIC_STORY_BAND = 'L0';
   const SPEECH_RATES = [
     { id: 'slow', label: '慢速', display: '0.7', value: 0.7 },
@@ -1205,6 +1205,14 @@
   function updateMicUi() {
     const button = micButtonFor(recognitionInputId);
     if (!button) return;
+    if (!answerUiReady(recognitionInputId)) {
+      button.classList.remove('on');
+      button.setAttribute('aria-pressed', 'false');
+      button.disabled = true;
+      button.textContent = '先完成当前确认';
+      return;
+    }
+    button.disabled = false;
     button.classList.toggle('on', micDesired);
     button.setAttribute('aria-pressed', String(micDesired));
     button.textContent = micDesired
