@@ -20,6 +20,7 @@
       return {
         ok: false,
         intentOK: false,
+        blocked: false,
         formOK: false,
         missingFacts: (rule.required || []).length,
         evidence: 'none',
@@ -27,14 +28,15 @@
       };
     }
 
-    const intentOK = testPattern(rule.intent, text);
+    const blocked = rule.negative ? testPattern(rule.negative, text) : false;
+    const intentOK = !blocked && testPattern(rule.intent, text);
     const formOK = testPattern(rule.form, text);
     const required = rule.required || [];
     const missingFacts = required.filter((pattern) => !testPattern(pattern, text)).length;
     const ok = intentOK && missingFacts === 0;
     const evidence = !ok ? 'none' : formOK ? 'independent' : 'needs_confirmation';
 
-    return { ok, intentOK, formOK, missingFacts, evidence, text };
+    return { ok, intentOK, blocked, formOK, missingFacts, evidence, text };
   }
 
   function formatText(text, profile) {

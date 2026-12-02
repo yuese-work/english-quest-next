@@ -32,6 +32,8 @@
   let recognitionInputId = '';
   let recognitionSubmitFn = null;
   let recognitionRestartTimer = null;
+  let recognitionWatchdogTimer = null;
+  let recognitionEmptyEnds = 0;
   let micDesired = false;
   let currentSpeakText = '';
   let currentSpeakKind = 'narration';
@@ -927,10 +929,16 @@
     state.chapter = ENGINE.addChapterEvidence(state.chapter, item.abilityId, result);
     applySuccessFlags(item.id);
     saveState();
+    const standardAnswer = chapterHintData(item).example;
+    const recognitionNote = item.rule.recognitionNote && item.rule.recognitionNote.pattern.test(ENGINE.normalizeText(answer))
+      ? item.rule.recognitionNote.text
+      : '';
     $('chapterFeedback').className = 'feedback good';
-    $('chapterFeedback').textContent = result.formOK
-      ? '任务通过，目标形式也出现了。'
-      : '任务通过。目标形式还不稳定，后续复习会再次抽取。';
+    $('chapterFeedback').textContent = [
+      recognitionNote,
+      result.formOK ? '意思通过，可以继续。' : '意思通过，可以继续；目标形式后续会继续复习。',
+      standardAnswer ? `标准说法：${standardAnswer}` : ''
+    ].filter(Boolean).join(' ');
     $('btnSubmitChapterAnswer').disabled = true;
     pauseRecognition();
     if (item.check) {
@@ -1067,8 +1075,32 @@
     recognitionRestartTimer = null;
   }
 
+  function clearRecognitionWatchdog() {
+    if (recognitionWatchdogTimer) clearTimeout(recognitionWatchdogTimer);
+    recognitionWatchdogTimer = null;
+  }
+
+  function showMicStatus(message) {
+    const feedback = recognitionInputId === 'answerInput' ? $('feedback') : $('chapterFeedback');
+    if (!feedback) return;
+    feedback.className = 'feedback warn';
+    feedback.textContent = message;
+  }
+
+  function stopMicWithStatus(message) {
+    const inputId = recognitionInputId;
+    micDesired = false;
+    pauseRecognition();
+    if (!inputId) return;
+    const feedback = inputId === 'answerInput' ? $('feedback') : $('chapterFeedback');
+    if (!feedback) return;
+    feedback.className = 'feedback warn';
+    feedback.textContent = message;
+  }
+
   function pauseRecognition() {
     clearRecognitionRestart();
+    clearRecognitionWatchdog();
     const current = recognition;
     recognition = null;
     recognitionRunning = false;
@@ -1080,6 +1112,7 @@
 
   function stopMic() {
     micDesired = false;
+    recognitionEmptyEnds = 0;
     pauseRecognition();
     recognitionInputId = '';
     recognitionSubmitFn = null;
@@ -1103,12 +1136,15 @@
       return;
     }
     let session;
+    let sessionSubmitted = false;
+    let sessionHeardText = false;
     try {
       if (root.speechSynthesis) root.speechSynthesis.cancel();
       session = new Recognizer();
       recognition = session;
       session.lang = 'en-US';
-      session.interimResults = false;
+      session.continuous = true;
+      session.interimResults = true;
       session.maxAlternatives = 1;
       session.onstart = () => {
         if (recognition !== session) return;
@@ -1117,32 +1153,72 @@
       };
       session.onresult = (event) => {
         if (recognition !== session) return;
-        const text = event.results[0][0].transcript;
+        let finalText = '';
+        let interimText = '';
+        for (let index = event.resultIndex || 0; index < event.results.length; index++) {
+          const result = event.results[index];
+          const transcript = result && result[0] ? result[0].transcript : '';
+          if (result && result.isFinal) finalText += transcript;
+          else interimText += transcript;
+        }
+        const text = (finalText || interimText).trim();
+        if (!text) return;
+        sessionHeardText = true;
+        recognitionEmptyEnds = 0;
+        clearRecognitionWatchdog();
         $(recognitionInputId).value = text;
-        if (recognitionSubmitFn) recognitionSubmitFn();
+        if (finalText && recognitionSubmitFn) {
+          sessionSubmitted = true;
+          recognitionSubmitFn();
+        } else {
+          recognitionWatchdogTimer = setTimeout(() => {
+            recognitionWatchdogTimer = null;
+            if (recognition !== session || sessionSubmitted) return;
+            sessionSubmitted = true;
+            if (recognitionSubmitFn) recognitionSubmitFn();
+            if (recognition === session) {
+              try { session.stop(); } catch (error) {}
+            }
+          }, 3000);
+        }
       };
       session.onerror = (event) => {
         if (recognition !== session) return;
         const code = event && event.error;
         if (code === 'not-allowed' || code === 'service-not-allowed') {
-          toast('麦克风权限不可用，可以先用文本输入。');
-          stopMic();
+          stopMicWithStatus('麦克风权限不可用。可以点麦克风重试，或直接输入文字。');
           return;
         }
-        toast('没有收到语音结果，正在继续听；也可以直接输入。');
+        showMicStatus('语音识别暂时失败，正在重试；也可以直接输入文字。');
       };
       session.onend = () => {
         if (recognition !== session) return;
+        clearRecognitionWatchdog();
+        if (!sessionSubmitted && sessionHeardText && recognitionSubmitFn) {
+          sessionSubmitted = true;
+          recognitionSubmitFn();
+        }
         recognition = null;
         recognitionRunning = false;
         updateMicUi();
+        if (!sessionHeardText) recognitionEmptyEnds += 1;
+        if (recognitionEmptyEnds >= 2) {
+          stopMicWithStatus('连续两次没有收到语音结果。可以点麦克风重试，或直接输入文字。');
+          return;
+        }
         if (micDesired && answerUiReady(recognitionInputId)) scheduleRecognitionRestart();
       };
       session.start();
       recognitionRunning = true;
       updateMicUi();
+      clearRecognitionWatchdog();
+      recognitionWatchdogTimer = setTimeout(() => {
+        if (recognition !== session) return;
+        stopMicWithStatus('没有收到语音结果，麦克风已暂停。可以点麦克风重试，或直接输入文字。');
+      }, 9000);
     } catch (error) {
       if (recognition === session) recognition = null;
+      clearRecognitionWatchdog();
       recognitionRunning = false;
       updateMicUi();
       toast('麦克风暂时不可用，可以先用文本输入。');
@@ -1167,12 +1243,13 @@
       return;
     }
     micDesired = true;
+    recognitionEmptyEnds = 0;
     recognitionInputId = inputId;
     recognitionSubmitFn = submitFn;
     pauseRecognition();
     updateMicUi();
     resumeRecognitionIfDesired();
-    if (micDesired) toast('正在持续聆听；切换题目后会继续听。');
+    if (micDesired) toast('正在听；9 秒没有结果会自动暂停，也可以直接输入文字。');
   }
 
   function exportSave() {
